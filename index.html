@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>简约倒计时</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: [
+              'Inter',
+              '-apple-system',
+              'BlinkMacSystemFont',
+              '"PingFang SC"',
+              '"Helvetica Neue"',
+              '"Microsoft YaHei"',
+              'sans-serif'
+            ]
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* 全局与背景毛玻璃光晕效果 */
+    body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background-color: #6b8197;
+      color: #ffffff;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* 模拟截图中的柔和蓝灰+暖色模糊光晕背景 */
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background: linear-gradient(160deg, #748da3 0%, #5c758c 45%, #7e94a8 100%);
+      overflow: hidden;
+    }
+
+    .blob {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(80px);
+      opacity: 0.7;
+      pointer-events: none;
+    }
+
+    .blob-1 {
+      width: 65vw;
+      height: 65vw;
+      max-width: 520px;
+      max-height: 520px;
+      background: #9eb7cc;
+      top: -12%;
+      left: -15%;
+    }
+
+    .blob-2 {
+      width: 55vw;
+      height: 55vw;
+      max-width: 440px;
+      max-height: 440px;
+      background: #485e74;
+      top: 10%;
+      right: -18%;
+    }
+
+    .blob-3 {
+      width: 50vw;
+      height: 50vw;
+      max-width: 380px;
+      max-height: 380px;
+      background: #b59272; /* 中部微微的暖色光晕 */
+      top: 42%;
+      left: 22%;
+      opacity: 0.52;
+      filter: blur(90px);
+    }
+
+    .blob-4 {
+      width: 70vw;
+      height: 70vw;
+      max-width: 560px;
+      max-height: 560px;
+      background: #879fb5;
+      bottom: -15%;
+      right: -10%;
+      opacity: 0.6;
+    }
+
+    /* 隐藏滚动条但保留滚动功能 */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* 数字等宽，防止跳动 */
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 粒子轻微飘动动画（呼应截图秒数附近的装饰微粒） */
+    @keyframes floatUp {
+      0% {
+        transform: translateY(0) scale(1);
+        opacity: 0.85;
+      }
+      100% {
+        transform: translateY(-22px) scale(0.4);
+        opacity: 0;
+      }
+    }
+
+    .sparkle {
+      position: absolute;
+      background: rgba(255, 255, 255, 0.9);
+      border-radius: 50%;
+      pointer-events: none;
+      animation: floatUp 2.2s ease-out infinite;
+    }
+
+    /* 列表项选中与悬停 */
+    .event-item {
+      transition: background-color 0.2s ease, transform 0.15s ease;
+    }
+    .event-item:active {
+      transform: scale(0.985);
+    }
+    .event-item.active-item {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    /* 弹窗动画 */
+    .modal-backdrop {
+      transition: opacity 0.25s ease;
+    }
+    .modal-panel {
+      transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease;
+    }
+  </style>
+</head>
+<body class="font-sans flex justify-center items-start md:items-center min-h-screen md:py-8 md:px-4">
+  <!-- 背景模糊光晕 -->
+  <div class="ambient-bg">
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+    <div class="blob blob-3"></div>
+    <div class="blob blob-4"></div>
+  </div>
+
+  <!-- 主应用容器（桌面端呈现精致竖屏App卡片质感，移动端全屏） -->
+  <div class="w-full max-w-[430px] min-h-screen md:min-h-[820px] md:max-h-[90vh] flex flex-col relative md:rounded-[38px] md:border md:border-white/25 md:shadow-[0_24px_60px_rgba(20,35,50,0.45)] md:bg-white/[0.06] md:backdrop-blur-2xl overflow-hidden">
+
+    <!-- 顶部导航栏 -->
+    <header class="flex items-center justify-between px-6 pt-8 pb-4 relative z-20">
+      <!-- 左侧设置/重置演示数据按钮 -->
+      <button id="openSettingsBtn" title="管理与重置" class="w-10 h-10 -ml-2 flex items-center justify-center rounded-full text-white/90 hover:bg-white/15 active:scale-95 transition">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h10M18 6h2M14 6a2 2 0 104 0 2 2 0 00-4 0zM4 12h4M12 12h8M8 12a2 2 0 104 0 2 2 0 00-4 0zM4 18h10M18 18h2M14 18a2 2 0 104 0 2 2 0 00-4 0z"/>
+        </svg>
+      </button>
+
+      <!-- 中间筛选下拉触发器 -->
+      <div class="relative">
+        <button id="filterToggleBtn" class="flex flex-col items-center justify-center px-4 py-1 rounded-2xl hover:bg-white/10 transition">
+          <span id="currentFilterLabel" class="text-[19px] font-medium tracking-wide leading-tight">全部</span>
+          <svg id="filterChevron" class="w-4 h-4 text-white/80 mt-0.5 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+          </svg>
+        </button>
+
+        <!-- 筛选下拉菜单 -->
+        <div id="filterMenu" class="hidden absolute top-full left-1/2 -translate-x-1/2 mt-2 w-32 rounded-2xl bg-[#546b82]/85 backdrop-blur-2xl border border-white/20 shadow-xl py-1.5 z-30">
+          <button data-filter="all" class="filter-option w-full px-4 py-2 text-sm text-center hover:bg-white/15 transition font-medium text-white">全部</button>
+          <button data-filter="countdown" class="filter-option w-full px-4 py-2 text-sm text-center hover:bg-white/15 transition text-white/80">倒计时</button>
+          <button data-filter="countup" class="filter-option w-full px-4 py-2 text-sm text-center hover:bg-white/15 transition text-white/80">正计时</button>
+        </div>
+      </div>
+
+      <!-- 右侧日历与添加按钮 -->
+      <div class="flex items-center gap-1 -mr-2">
+        <button id="quickFormatBtn" title="切换当前焦点格式" class="w-10 h-10 flex items-center justify-center rounded-full text-white/90 hover:bg-white/15 active:scale-95 transition">
+          <svg class="w-[22px] h-[22px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <rect x="3" y="4" width="18" height="17" rx="3" ry="3"></rect>
+            <path stroke-linecap="round" d="M8 2v4M16 2v4M3 10h18"></path>
+            <circle cx="8" cy="14" r="0.8" fill="currentColor"></circle>
+            <circle cx="12" cy="14" r="0.8" fill="currentColor"></circle>
+            <circle cx="16" cy="14" r="0.8" fill="currentColor"></circle>
+            <circle cx="8" cy="17.5" r="0.8" fill="currentColor"></circle>
+            <circle cx="12" cy="17.5" r="0.8" fill="currentColor"></circle>
+            <circle cx="16" cy="17.5" r="0.8" fill="currentColor"></circle>
+          </svg>
+        </button>
+        <button id="openAddModalBtn" title="添加事件" class="w-10 h-10 flex items-center justify-center rounded-full text-white/95 hover:bg-white/15 active:scale-95 transition">
+          <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 顶部大倒计时主焦点区域 -->
+    <section id="heroSection" class="px-6 pt-6 pb-8 relative z-10 select-none">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <h1 id="heroTitle" class="text-[24px] font-medium tracking-wide text-white drop-shadow-sm">偷师倒计时</h1>
+          <span id="heroBadge" class="hidden text-[11px] px-2 py-0.5 rounded-full bg-white/15 text-white/90 font-normal">已过去</span>
+        </div>
+      </div>
+
+      <!-- 超大号实时跳动倒计时 -->
+      <div class="relative mt-4 mb-5">
+        <div id="heroTimer" class="text-[36px] sm:text-[41px] font-medium tracking-tight leading-none tabular-nums text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.08)]">
+          --天--时--分--秒
+        </div>
+        <!-- 模拟截图秒数上方的微小粒子效果 -->
+        <div class="sparkle-container absolute right-8 -top-3 w-12 h-8 pointer-events-none hidden sm:block">
+          <span class="sparkle" style="width:4px;height:4px;left:10px;top:16px;animation-delay:0s;"></span>
+          <span class="sparkle" style="width:3px;height:3px;left:22px;top:10px;animation-delay:0.4s;"></span>
+          <span class="sparkle" style="width:5px;height:5px;left:30px;top:18px;animation-delay:0.9s;"></span>
+          <span class="sparkle" style="width:2.5px;height:2.5px;left:16px;top:22px;animation-delay:1.3s;"></span>
+          <span class="sparkle" style="width:3.5px;height:3.5px;left:36px;top:8px;animation-delay:1.7s;"></span>
+        </div>
+      </div>
+
+      <!-- 目标日期与星期 -->
+      <div id="heroDate" class="text-[17px] text-white/90 font-normal tracking-wide">
+        2027.01.10 12:00 星期日
+      </div>
+
+      <div class="mt-5 rounded-2xl border border-white/15 bg-white/[0.08] px-4 py-3">
+        <div class="flex items-end justify-between gap-3">
+          <div>
+            <div class="text-[11px] text-white/65 tracking-wide">现在</div>
+            <div id="liveClock" class="mt-0.5 text-[19px] font-medium tabular-nums tracking-wide text-white">--:--:--</div>
+          </div>
+          <div class="text-right">
+            <div class="text-[11px] text-white/65 tracking-wide">今年已过</div>
+            <div id="yearProgressLabel" class="mt-0.5 text-sm font-medium tabular-nums text-white">--%</div>
+          </div>
+        </div>
+        <div class="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/15">
+          <div id="yearProgressBar" class="h-full rounded-full bg-white/85 transition-[width] duration-500" style="width:0%"></div>
+        </div>
+        <div id="yearProgressNote" class="mt-1.5 text-[10px] text-white/60"></div>
+      </div>
+    </section>
+
+    <nav id="categoryBar" class="relative z-10 flex gap-2 overflow-x-auto px-4 pb-2 no-scrollbar" aria-label="事件分类"></nav>
+
+    <!-- 事件列表区域 -->
+    <main id="eventList" class="flex-1 overflow-y-auto no-scrollbar px-3 pb-24 space-y-1 z-10">
+      <!-- 动态渲染列表项 -->
+    </main>
+
+    <!-- 底部极简装饰栏（呼应截图底部导航视觉平衡） -->
+    <footer class="mt-auto px-8 py-4 flex items-center justify-between text-white/60 border-t border-white/10 bg-white/[0.04] backdrop-blur-md z-20">
+      <button id="footerHomeBtn" class="p-2 text-white transition" title="回到全部">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5.5v-6h-5v6H4a1 1 0 01-1-1v-9.5z"/>
+        </svg>
+      </button>
+      <button id="footerCountdownBtn" class="p-2 hover:text-white transition" title="只看倒计时">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24">
+          <rect x="4" y="6" width="16" height="13" rx="3"></rect>
+          <path stroke-linecap="round" d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2M10 11v3M14 11v3"></path>
+        </svg>
+      </button>
+      <button id="footerCountupBtn" class="p-2 hover:text-white transition" title="只看正计时">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/>
+          <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+      </button>
+    </footer>
+  </div>
+
+  <!-- 添加/编辑事件 模态框 -->
+  <div id="eventModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-slate-900/45 backdrop-blur-sm">
+    <div class="modal-panel w-full max-w-[380px] rounded-[28px] bg-[#526980]/90 backdrop-blur-2xl border border-white/25 shadow-2xl p-6 text-white">
+      <div class="flex items-center justify-between mb-5">
+        <h2 id="modalTitle" class="text-[20px] font-medium">新增倒计时</h2>
+        <button id="closeModalBtn" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/15 text-white/80 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <form id="eventForm" class="space-y-4">
+        <input type="hidden" id="editEventId" />
+
+        <div>
+          <label class="block text-xs text-white/75 mb-1.5 ml-1">事件标题</label>
+          <input
+            type="text"
+            id="eventTitleInput"
+            required
+            maxlength="24"
+            placeholder="例如：春节回家、纪念日"
+            class="w-full px-4 py-2.5 rounded-2xl bg-white/15 border border-white/20 text-white placeholder-white/45 focus:outline-none focus:ring-2 focus:ring-white/40 transition"
+          />
+        </div>
+
+        <div>
+          <label class="block text-xs text-white/75 mb-1.5 ml-1">目标日期时间</label>
+          <input
+            type="datetime-local"
+            id="eventDateInput"
+            required
+            class="w-full px-4 py-2.5 rounded-2xl bg-white/15 border border-white/20 text-white focus:outline-none focus:ring-2 focus:ring-white/40 transition [color-scheme:dark]"
+          />
+        </div>
+
+        <div>
+          <label class="block text-xs text-white/75 mb-1.5 ml-1">备注 / 副标题（可选）</label>
+          <input
+            type="text"
+            id="eventNoteInput"
+            maxlength="32"
+            placeholder="例如：农历每年五月初八"
+            class="w-full px-4 py-2.5 rounded-2xl bg-white/15 border border-white/20 text-white placeholder-white/45 focus:outline-none focus:ring-2 focus:ring-white/40 transition"
+          />
+        </div>
+
+        <div>
+          <label class="block text-xs text-white/75 mb-1.5 ml-1">事件分类</label>
+          <select id="eventCategoryInput" class="w-full px-4 py-2.5 rounded-2xl bg-[#526980]/90 border border-white/20 text-white focus:outline-none focus:ring-2 focus:ring-white/40 transition [color-scheme:dark]">
+            <option value="纪念日">纪念日</option>
+            <option value="生活">生活</option>
+            <option value="工作">工作</option>
+            <option value="学习">学习</option>
+            <option value="其他">其他</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs text-white/75 mb-1.5 ml-1">默认显示格式</label>
+          <div class="grid grid-cols-2 gap-2.5">
+            <label class="cursor-pointer">
+              <input type="radio" name="displayFormat" value="dhms" checked class="peer hidden" />
+              <div class="text-center py-2.5 rounded-2xl border border-white/20 bg-white/10 text-sm text-white/80 peer-checked:bg-white peer-checked:text-[#455a70] peer-checked:font-medium transition">
+                天时分秒
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="displayFormat" value="ymd" class="peer hidden" />
+              <div class="text-center py-2.5 rounded-2xl border border-white/20 bg-white/10 text-sm text-white/80 peer-checked:bg-white peer-checked:text-[#455a70] peer-checked:font-medium transition">
+                年月天
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="pt-2 flex items-center gap-3">
+          <button
+            type="button"
+            id="deleteInModalBtn"
+            class="hidden px-4 py-2.5 rounded-2xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-300/30 text-rose-100 text-sm font-medium transition"
+          >
+            删除
+          </button>
+          <button
+            type="submit"
+            class="flex-1 py-2.5 rounded-2xl bg-white text-[#465b70] font-semibold text-sm hover:bg-white/90 active:scale-[0.98] shadow-md transition"
+          >
+            保存事件
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 轻提示 Toast -->
+  <div id="toast" class="fixed bottom-10 left-1/2 -translate-x-1/2 px-5 py-2.5 rounded-full bg-slate-900/75 backdrop-blur-xl text-white text-sm border border-white/15 shadow-lg opacity-0 pointer-events-none transition-opacity duration-300 z-[60]">
+    已保存
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'minimal_countdown_events_v1';
+      const HERO_KEY = 'minimal_countdown_hero_id_v1';
+
+      const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+
+      const DEFAULT_EVENTS = [];
+      const CATEGORIES = ['全部', '纪念日', '生活', '工作', '学习', '其他'];
+
+      let events = [];
+      let selectedHeroId = null;
+      let currentFilter = 'all'; // all | countdown | countup
+      let currentCategory = '全部';
+      let toastTimer = null;
+
+      // DOM 引用
+      const heroTitleEl = document.getElementById('heroTitle');
+      const heroBadgeEl = document.getElementById('heroBadge');
+      const heroTimerEl = document.getElementById('heroTimer');
+      const heroDateEl = document.getElementById('heroDate');
+      const eventListEl = document.getElementById('eventList');
+      const categoryBarEl = document.getElementById('categoryBar');
+      const liveClockEl = document.getElementById('liveClock');
+      const yearProgressLabelEl = document.getElementById('yearProgressLabel');
+      const yearProgressBarEl = document.getElementById('yearProgressBar');
+      const yearProgressNoteEl = document.getElementById('yearProgressNote');
+
+      const filterToggleBtn = document.getElementById('filterToggleBtn');
+      const filterMenu = document.getElementById('filterMenu');
+      const filterChevron = document.getElementById('filterChevron');
+      const currentFilterLabel = document.getElementById('currentFilterLabel');
+
+      const eventModal = document.getElementById('eventModal');
+      const modalTitle = document.getElementById('modalTitle');
+      const eventForm = document.getElementById('eventForm');
+      const editEventIdInput = document.getElementById('editEventId');
+      const eventTitleInput = document.getElementById('eventTitleInput');
+      const eventDateInput = document.getElementById('eventDateInput');
+      const eventNoteInput = document.getElementById('eventNoteInput');
+      const eventCategoryInput = document.getElementById('eventCategoryInput');
+      const deleteInModalBtn = document.getElementById('deleteInModalBtn');
+
+      // 加载数据
+      function loadData() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              events = parsed.map(evt => ({
+                ...evt,
+                category: CATEGORIES.includes(evt.category) && evt.category !== '全部' ? evt.category : '其他',
+                createdAt: evt.createdAt || new Date().toISOString()
+              }));
+            } else {
+              events = [...DEFAULT_EVENTS];
+            }
+          } else {
+            events = [...DEFAULT_EVENTS];
+          }
+          selectedHeroId = localStorage.getItem(HERO_KEY) || events[0]?.id;
+          if (!events.some(e => e.id === selectedHeroId)) {
+            selectedHeroId = events[0]?.id || null;
+          }
+        } catch (err) {
+          events = [...DEFAULT_EVENTS];
+          selectedHeroId = events[0]?.id || null;
+        }
+      }
+
+      function saveData() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
+          if (selectedHeroId) {
+            localStorage.setItem(HERO_KEY, selectedHeroId);
+          }
+        } catch (err) {
+          console.error('保存失败:', err);
+        }
+      }
+
+      // 显示轻提示
+      function showToast(msg) {
+        const toast = document.getElementById('toast');
+        toast.textContent = msg;
+        toast.classList.remove('opacity-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.classList.add('opacity-0');
+        }, 2000);
+      }
+
+      // 补零
+      function pad(n) {
+        return n < 10 ? '0' + n : String(n);
+      }
+
+      // 格式化目标日期显示：如 2027.01.10 12:00 星期日
+      function formatDateDisplay(isoStr) {
+        const d = new Date(isoStr);
+        if (isNaN(d.getTime())) return isoStr;
+        const yyyy = d.getFullYear();
+        const mm = pad(d.getMonth() + 1);
+        const dd = pad(d.getDate());
+        const hh = pad(d.getHours());
+        const min = pad(d.getMinutes());
+        const week = WEEKDAYS[d.getDay()];
+        if (hh === '00' && min === '00') {
+          return `${yyyy}.${mm}.${dd} ${week}`;
+        }
+        return `${yyyy}.${mm}.${dd} ${hh}:${min} ${week}`;
+      }
+
+      // 计算时间差文本（支持 天时分秒 / 年月天）
+      function calculateTimeDiff(targetIso, format = 'dhms', isHero = false) {
+        const now = new Date();
+        const target = new Date(targetIso);
+        const diffMs = target.getTime() - now.getTime();
+        const isPast = diffMs < 0;
+        const absSec = Math.floor(Math.abs(diffMs) / 1000);
+
+        if (format === 'ymd') {
+          // 简洁按自然月/年估算，接近截图风格（如 5月20天）
+          const totalDays = Math.floor(absSec / 86400);
+          const years = Math.floor(totalDays / 365);
+          const remainDaysAfterYear = totalDays % 365;
+          const months = Math.floor(remainDaysAfterYear / 30);
+          const days = remainDaysAfterYear % 30;
+
+          let text = '';
+          if (years > 0) text += `${years}年`;
+          if (months > 0 || years > 0) text += `${months}月`;
+          text += `${days}天`;
+
+          if (!isHero && isPast) {
+            return { text: `已过 ${text}`, isPast: true };
+          }
+          return { text, isPast };
+        }
+
+        // 天时分秒格式
+        const days = Math.floor(absSec / 86400);
+        const hours = Math.floor((absSec % 86400) / 3600);
+        const minutes = Math.floor((absSec % 3600) / 60);
+        const seconds = absSec % 60;
+
+        const text = `${days}天${hours}时${pad(minutes)}分${pad(seconds)}秒`;
+        return { text, isPast };
+      }
+
+      // 渲染顶部主焦点区域
+      function renderHero() {
+        const heroEvent = events.find(e => e.id === selectedHeroId) || events[0];
+        if (!heroEvent) {
+          heroTitleEl.textContent = '暂无事件';
+          heroTimerEl.textContent = '0天0时00分00秒';
+          heroDateEl.textContent = '点击右上角 + 添加倒计时';
+          heroBadgeEl.classList.add('hidden');
+          return;
+        }
+
+        const { text, isPast } = calculateTimeDiff(heroEvent.target, heroEvent.format, true);
+        heroTitleEl.textContent = heroEvent.title;
+        heroTimerEl.textContent = text;
+        heroDateEl.textContent = heroEvent.note
+          ? `${formatDateDisplay(heroEvent.target)} · ${heroEvent.note}`
+          : formatDateDisplay(heroEvent.target);
+
+        if (isPast) {
+          heroBadgeEl.classList.remove('hidden');
+        } else {
+          heroBadgeEl.classList.add('hidden');
+        }
+      }
+
+      // 获取过滤后的事件列表
+      function getFilteredEvents() {
+        const now = Date.now();
+        return events.filter(evt => {
+          const isPast = new Date(evt.target).getTime() < now;
+          if (currentFilter === 'countdown') return !isPast;
+          if (currentFilter === 'countup') return isPast;
+          return true;
+        }).filter(evt => currentCategory === '全部' || (evt.category || '其他') === currentCategory)
+          .sort((a, b) => {
+            const da = new Date(a.target).getTime();
+            const db = new Date(b.target).getTime();
+            const aPast = da < now;
+            const bPast = db < now;
+            if (aPast !== bPast) return aPast ? 1 : -1;
+            return aPast ? db - da : da - db;
+          });
+      }
+
+      function getEventProgress(evt) {
+        const start = new Date(evt.createdAt || Date.now()).getTime();
+        const target = new Date(evt.target).getTime();
+        const now = Date.now();
+        if (!Number.isFinite(target) || target <= now) return 100;
+        if (!Number.isFinite(start) || target <= start) return 0;
+        return Math.max(0, Math.min(100, ((now - start) / (target - start)) * 100));
+      }
+
+      function renderCategoryBar() {
+        categoryBarEl.innerHTML = CATEGORIES.map(category => {
+          const active = currentCategory === category;
+          return `<button type="button" data-category="${category}" class="category-chip shrink-0 rounded-full border px-3.5 py-1.5 text-xs transition ${active ? 'border-white/70 bg-white/85 text-[#455a70] font-medium' : 'border-white/15 bg-white/[0.06] text-white/75 hover:bg-white/15'}">${category}</button>`;
+        }).join('');
+        categoryBarEl.querySelectorAll('.category-chip').forEach(button => {
+          button.addEventListener('click', () => {
+            currentCategory = button.dataset.category;
+            renderCategoryBar();
+            renderListStructure();
+          });
+        });
+      }
+
+      function updateTimeOverview() {
+        const now = new Date();
+        const yearStart = new Date(now.getFullYear(), 0, 1).getTime();
+        const yearEnd = new Date(now.getFullYear() + 1, 0, 1).getTime();
+        const elapsed = Math.max(0, now.getTime() - yearStart);
+        const yearLength = yearEnd - yearStart;
+        const percent = Math.max(0, Math.min(100, (elapsed / yearLength) * 100));
+        liveClockEl.textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+        yearProgressLabelEl.textContent = `${percent.toFixed(1)}%`;
+        yearProgressBarEl.style.width = `${percent}%`;
+        const daysLeft = Math.ceil((yearEnd - now.getTime()) / 86400000);
+        yearProgressNoteEl.textContent = `${now.getFullYear()} 年 · 还剩 ${daysLeft} 天`;
+      }
+
+      // 渲染事件列表（仅在结构变化时重建 DOM，秒级更新仅改文本以防闪烁）
+      function renderListStructure() {
+        const list = getFilteredEvents();
+        eventListEl.innerHTML = '';
+
+        if (list.length === 0) {
+          eventListEl.innerHTML = `
+            <div class="text-center py-14 text-white/60 text-sm">
+              当前分类下暂无事件
+            </div>
+          `;
+          return;
+        }
+
+        list.forEach(evt => {
+          const isSelected = evt.id === selectedHeroId;
+          const row = document.createElement('div');
+          row.className = `event-item group relative flex flex-wrap items-center justify-between px-4 py-4 rounded-2xl cursor-pointer hover:bg-white/[0.08] ${isSelected ? 'active-item' : ''}`;
+          row.dataset.id = evt.id;
+
+          const subtitle = evt.note ? evt.note : formatDateDisplay(evt.target);
+          const formatLabel = evt.format === 'ymd' ? '年月天' : '天时分秒';
+          const progress = getEventProgress(evt);
+          const isPast = new Date(evt.target).getTime() < Date.now();
+
+          row.innerHTML = `
+            <div class="min-w-0 pr-3 flex-1">
+              <div class="flex items-center gap-2">
+                <h3 class="text-[20px] font-medium text-white truncate leading-snug">${escapeHtml(evt.title)}</h3>
+                <span class="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-white/75">${escapeHtml(evt.category || '其他')}</span>
+              </div>
+              <p class="text-[13px] text-white/75 mt-1 truncate tracking-wide">${escapeHtml(subtitle)}</p>
+              ${isPast ? '' : `<div class="mt-2 flex items-center gap-2"><div class="h-1 flex-1 overflow-hidden rounded-full bg-white/15"><div class="js-event-progress h-full rounded-full bg-white/80" data-id="${evt.id}" style="width:${progress.toFixed(1)}%"></div></div><span class="js-event-progress-label text-[10px] tabular-nums text-white/60" data-id="${evt.id}">${progress.toFixed(0)}%</span></div>`}
+            </div>
+
+            <div class="text-right shrink-0 flex flex-col items-end">
+              <div class="flex items-center gap-2">
+                <span class="js-row-timer text-[19px] font-medium text-white tabular-nums tracking-tight leading-snug" data-id="${evt.id}">
+                  --
+                </span>
+                <!-- 悬停或移动端点击可编辑 -->
+                <button class="js-edit-btn opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-lg hover:bg-white/20 text-white/80 transition" data-id="${evt.id}" title="编辑/删除">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/>
+                  </svg>
+                </button>
+              </div>
+              <div class="flex items-center gap-1.5 mt-1">
+                <span class="js-row-past hidden text-[11px] text-amber-200/90">已过</span>
+                <button class="js-format-toggle text-[13px] text-white/70 hover:text-white transition" data-id="${evt.id}" title="点击切换格式">
+                  ${formatLabel}
+                </button>
+              </div>
+            </div>
+          `;
+
+          // 点击整行设为顶部主焦点
+          row.addEventListener('click', (e) => {
+            if (e.target.closest('.js-edit-btn') || e.target.closest('.js-format-toggle')) return;
+            selectedHeroId = evt.id;
+            saveData();
+            updateActiveHighlight();
+            renderHero();
+          });
+
+          // 点击格式小标签直接切换 天时分秒 / 年月天
+          const formatBtn = row.querySelector('.js-format-toggle');
+          formatBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            evt.format = evt.format === 'dhms' ? 'ymd' : 'dhms';
+            saveData();
+            formatBtn.textContent = evt.format === 'ymd' ? '年月天' : '天时分秒';
+            updateAllTimers();
+          });
+
+          // 点击编辑图标打开模态框
+          const editBtn = row.querySelector('.js-edit-btn');
+          editBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openEditModal(evt);
+          });
+
+          eventListEl.appendChild(row);
+        });
+
+        updateAllTimers();
+      }
+
+      // 仅更新选中高亮样式
+      function updateActiveHighlight() {
+        document.querySelectorAll('.event-item').forEach(el => {
+          if (el.dataset.id === selectedHeroId) {
+            el.classList.add('active-item');
+          } else {
+            el.classList.remove('active-item');
+          }
+        });
+      }
+
+      // 每秒刷新所有时间显示
+      function updateAllTimers() {
+        updateTimeOverview();
+        renderHero();
+        document.querySelectorAll('.js-row-timer').forEach(el => {
+          const id = el.dataset.id;
+          const evt = events.find(item => item.id === id);
+          if (!evt) return;
+          const { text, isPast } = calculateTimeDiff(evt.target, evt.format, false);
+          el.textContent = text;
+          const pastTag = el.closest('.event-item')?.querySelector('.js-row-past');
+          if (pastTag) {
+            if (isPast && evt.format === 'dhms') {
+              pastTag.classList.remove('hidden');
+            } else {
+              pastTag.classList.add('hidden');
+            }
+          }
+        });
+        document.querySelectorAll('.js-event-progress').forEach(el => {
+          const evt = events.find(item => item.id === el.dataset.id);
+          if (!evt) return;
+          const progress = getEventProgress(evt);
+          el.style.width = `${progress.toFixed(1)}%`;
+          const label = document.querySelector(`.js-event-progress-label[data-id="${el.dataset.id}"]`);
+          if (label) label.textContent = `${progress.toFixed(0)}%`;
+        });
+      }
+
+      // HTML 转义
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      // 设置筛选
+      function setFilter(filter) {
+        currentFilter = filter;
+        const map = { all: '全部', countdown: '倒计时', countup: '正计时' };
+        currentFilterLabel.textContent = map[filter] || '全部';
+        filterMenu.classList.add('hidden');
+        filterChevron.classList.remove('rotate-180');
+        document.querySelectorAll('.filter-option').forEach(btn => {
+          if (btn.dataset.filter === filter) {
+            btn.classList.add('text-white', 'font-medium');
+            btn.classList.remove('text-white/80');
+          } else {
+            btn.classList.remove('text-white', 'font-medium');
+            btn.classList.add('text-white/80');
+          }
+        });
+        renderListStructure();
+      }
+
+      // 打开新增弹窗
+      function openAddModal() {
+        modalTitle.textContent = '新增倒计时';
+        editEventIdInput.value = '';
+        eventTitleInput.value = '';
+        // 默认设置为明天中午 12:00
+        const tomorrow = new Date(Date.now() + 86400000);
+        const yyyy = tomorrow.getFullYear();
+        const mm = pad(tomorrow.getMonth() + 1);
+        const dd = pad(tomorrow.getDate());
+        eventDateInput.value = `${yyyy}-${mm}-${dd}T12:00`;
+        eventNoteInput.value = '';
+        eventCategoryInput.value = '纪念日';
+        document.querySelector('input[name="displayFormat"][value="dhms"]').checked = true;
+        deleteInModalBtn.classList.add('hidden');
+        eventModal.classList.remove('hidden');
+      }
+
+      // 打开编辑弹窗
+      function openEditModal(evt) {
+        modalTitle.textContent = '编辑事件';
+        editEventIdInput.value = evt.id;
+        eventTitleInput.value = evt.title;
+        // 转换为 datetime-local 支持的 YYYY-MM-DDTHH:mm 格式
+        eventDateInput.value = evt.target.slice(0, 16);
+        eventNoteInput.value = evt.note || '';
+        eventCategoryInput.value = CATEGORIES.includes(evt.category) && evt.category !== '全部' ? evt.category : '其他';
+        const radio = document.querySelector(`input[name="displayFormat"][value="${evt.format || 'dhms'}"]`);
+        if (radio) radio.checked = true;
+        deleteInModalBtn.classList.remove('hidden');
+        eventModal.classList.remove('hidden');
+      }
+
+      function closeModal() {
+        eventModal.classList.add('hidden');
+      }
+
+      // 绑定事件
+      filterToggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isHidden = filterMenu.classList.contains('hidden');
+        filterMenu.classList.toggle('hidden');
+        filterChevron.classList.toggle('rotate-180', isHidden);
+      });
+
+      document.addEventListener('click', () => {
+        filterMenu.classList.add('hidden');
+        filterChevron.classList.remove('rotate-180');
+      });
+
+      document.querySelectorAll('.filter-option').forEach(btn => {
+        btn.addEventListener('click', () => setFilter(btn.dataset.filter));
+      });
+
+      // 底部按钮快捷筛选
+      document.getElementById('footerHomeBtn').addEventListener('click', () => setFilter('all'));
+      document.getElementById('footerCountdownBtn').addEventListener('click', () => setFilter('countdown'));
+      document.getElementById('footerCountupBtn').addEventListener('click', () => setFilter('countup'));
+
+      // 顶部日历图标快捷切换当前主焦点格式
+      document.getElementById('quickFormatBtn').addEventListener('click', () => {
+        const hero = events.find(e => e.id === selectedHeroId);
+        if (!hero) return;
+        hero.format = hero.format === 'dhms' ? 'ymd' : 'dhms';
+        saveData();
+        renderListStructure();
+        showToast(`已切换为「${hero.format === 'ymd' ? '年月天' : '天时分秒'}」`);
+      });
+
+      // 左上角按钮：快速重置为默认示例数据
+      document.getElementById('openSettingsBtn').addEventListener('click', () => {
+        if (events.length === 0) {
+          openAddModal();
+          return;
+        }
+        const hero = events.find(e => e.id === selectedHeroId);
+        if (hero) openEditModal(hero);
+      });
+
+      document.getElementById('openAddModalBtn').addEventListener('click', openAddModal);
+      document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+      eventModal.addEventListener('click', (e) => {
+        if (e.target === eventModal) closeModal();
+      });
+
+      // 表单提交（新增或编辑）
+      eventForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const id = editEventIdInput.value;
+        const title = eventTitleInput.value.trim();
+        const rawDate = eventDateInput.value;
+        const note = eventNoteInput.value.trim();
+        const category = eventCategoryInput.value;
+        const format = document.querySelector('input[name="displayFormat"]:checked')?.value || 'dhms';
+
+        if (!title || !rawDate) return;
+        const target = rawDate.length === 16 ? `${rawDate}:00` : rawDate;
+
+        if (id) {
+          const idx = events.findIndex(item => item.id === id);
+          if (idx > -1) {
+            events[idx] = { ...events[idx], title, target, note, format, category };
+            showToast('事件已更新');
+          }
+        } else {
+          const newEvt = {
+            id: 'evt-' + Date.now(),
+            title,
+            target,
+            note,
+            format,
+            category,
+            createdAt: new Date().toISOString()
+          };
+          events.unshift(newEvt);
+          selectedHeroId = newEvt.id;
+          showToast('已添加新事件');
+        }
+
+        saveData();
+        renderListStructure();
+        closeModal();
+      });
+
+      // 弹窗内删除事件
+      deleteInModalBtn.addEventListener('click', () => {
+        const id = editEventIdInput.value;
+        if (!id) return;
+        events = events.filter(item => item.id !== id);
+        if (selectedHeroId === id) {
+          selectedHeroId = events[0]?.id || null;
+        }
+        saveData();
+        renderListStructure();
+        closeModal();
+        showToast('事件已删除');
+      });
+
+      // 初始化并启动秒级刷新
+      loadData();
+      renderCategoryBar();
+      renderListStructure();
+      updateTimeOverview();
+      setInterval(updateAllTimers, 1000);
+    })();
+  </script>
+</body>
+</html>
